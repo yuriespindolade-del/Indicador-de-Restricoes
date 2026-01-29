@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Indicador de restrições - Protótipo</title>
+    <style>
+        /* Estilos Gerais */
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: #e8f5e9;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            color: #333;
+            user-select: none;
+        }
+
+        h1 {
+            color: #2e7d32;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin-bottom: 20px;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.1);
+        }
+
+        /* O "Corpo" do produto físico */
+        .device-case {
+            background: linear-gradient(145deg, #ffffff, #dcdcdc);
+            border-radius: 30px;
+            box-shadow:  20px 20px 60px #bebebe,
+                        -20px -20px 60px #ffffff;
+            padding: 30px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 90%;
+            max-width: 500px;
+            border: 1px solid #ddd;
+        }
+
+        /* Container do Canvas (O Mostrador) */
+        .gauge-container {
+            position: relative;
+            margin-bottom: 20px;
+            cursor: grab;
+            border-radius: 50%;
+            box-shadow: inset 5px 5px 10px rgba(0,0,0,0.1),
+                        inset -5px -5px 10px rgba(255,255,255,0.8);
+            background: #fdfdfd;
+            padding: 10px;
+        }
+        
+        .gauge-container:active {
+            cursor: grabbing;
+        }
+
+        canvas {
+            border-radius: 50%;
+            display: block;
+        }
+
+        /* Painel Digital (Display) */
+        .digital-panel {
+            background-color: #222;
+            color: #00ff00;
+            font-family: 'Courier New', Courier, monospace;
+            padding: 15px;
+            border-radius: 8px;
+            width: 100%;
+            box-sizing: border-box;
+            text-align: center;
+            margin-bottom: 20px;
+            border: 4px solid #444;
+            box-shadow: inset 0 0 10px #000;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .status-led {
+            width: 15px;
+            height: 15px;
+            background-color: #333;
+            border-radius: 50%;
+            box-shadow: 0 0 5px rgba(0,0,0,0.5);
+            transition: background-color 0.3s, box-shadow 0.3s;
+        }
+
+        .status-text {
+            flex-grow: 1;
+            font-size: 1.1rem; /* Levemente menor para caber textos longos */
+            font-weight: bold;
+        }
+
+        /* Botões de Controle */
+        .controls {
+            display: flex;
+            gap: 20px;
+            width: 100%;
+            justify-content: center;
+        }
+
+        button {
+            background: linear-gradient(145deg, #4caf50, #43a047);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 10px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 5px 5px 10px #b0b0b0,
+                       -5px -5px 10px #ffffff;
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+
+        button:active {
+            transform: scale(0.95);
+            box-shadow: inset 5px 5px 10px #3e8e41,
+                        inset -5px -5px 10px #58d65d;
+        }
+
+        .instructions {
+            margin-top: 20px;
+            font-size: 0.85rem;
+            color: #666;
+            text-align: center;
+        }
+
+        @media (max-width: 500px) {
+            .device-case {
+                padding: 15px;
+            }
+            .status-text {
+                font-size: 0.9rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Indicador de restrições</h1>
+
+    <div class="device-case">
+        <div class="gauge-container" id="gaugeWrapper">
+            <canvas id="gaugeCanvas" width="400" height="400"></canvas>
+        </div>
+
+        <div class="digital-panel">
+            <div id="ledIndicator" class="status-led"></div>
+            <span id="displayText" class="status-text">Inicializando...</span>
+            <div style="width: 15px;"></div>
+        </div>
+
+        <div class="controls">
+            <button onclick="movePointer(-1)">&#9664; Anti-Horário</button>
+            <button onclick="movePointer(1)">Horário &#9654;</button>
+        </div>
+
+        <p class="instructions">
+            Dica: Gire a tampa arrastando com o mouse ou use os botões.
+        </p>
+    </div>
+
+    <script>
+        // --- Dados ---
+        // 'text' agora contém o nome completo. 
+        // Usamos \n (implícito na lógica de desenho) para quebra de linha visual se necessário, 
+        // ou definimos arrays para múltiplas linhas.
+        const slices = [
+            { label: "Normal", lines: ["Normal"], color: "#4CAF50", severity: "safe" },
+            { label: "LDL", lines: ["LDL"], color: "#2196F3", severity: "safe" },
+            { label: "Precaução de 30km", lines: ["Precaução", "30km"], color: "#FFEB3B", severity: "warn" },
+            { label: "Precaução de 40km", lines: ["Precaução", "40km"], color: "#FFC107", severity: "warn" },
+            { label: "Precaução de 50km", lines: ["Precaução", "50km"], color: "#FF9800", severity: "warn" },
+            { label: "Homens Trabalhando", lines: ["Homens", "Trabalhando"], color: "#F44336", severity: "danger" },
+            { label: "Alta Temperatura VMA40", lines: ["Alta Temp", "VMA40"], color: "#9C27B0", severity: "danger" },
+            { label: "VMA Restrita", lines: ["VMA", "Restrita"], color: "#607D8B", severity: "warn" },
+            { label: "Aproximação de Circuitos", lines: ["Aprox.", "Circuitos"], color: "#00BCD4", severity: "safe" }
+        ];
+
+        const canvas = document.getElementById('gaugeCanvas');
+        const ctx = canvas.getContext('2d');
+        const displayText = document.getElementById('displayText');
+        const led = document.getElementById('ledIndicator');
+        const wrapper = document.getElementById('gaugeWrapper');
+
+        let currentAngle = -90 * (Math.PI / 180);
+        let isDragging = false;
+        const centerX = canvas.width / 2;
+        const centerY = canvas.height / 2;
+        const radius = 180;
+        const sliceAngle = (2 * Math.PI) / slices.length;
+
+        // --- Desenho ---
+
+        function drawGauge() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 1. Fatias
+            slices.forEach((slice, index) => {
+                const startAngle = index * sliceAngle;
+                const endAngle = startAngle + sliceAngle;
+                const midAngle = startAngle + (sliceAngle / 2);
+
+                // Desenha a fatia
+                ctx.beginPath();
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+                ctx.closePath();
+                
+                const gradient = ctx.createRadialGradient(centerX, centerY, 50, centerX, centerY, radius);
+                gradient.addColorStop(0, slice.color); 
+                gradient.addColorStop(1, slice.color);
+                ctx.fillStyle = gradient;
+                ctx.fill();
+
+                // Desenha o Texto Ajustado
+                drawRotatedText(slice.lines, midAngle, radius);
+            });
+
+            // 2. Tampa
+            drawLid();
+
+            // 3. Eixo Central
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 40, 0, 2 * Math.PI);
+            const centerGrad = ctx.createRadialGradient(centerX - 10, centerY - 10, 5, centerX, centerY, 40);
+            centerGrad.addColorStop(0, "#555");
+            centerGrad.addColorStop(1, "#222");
+            ctx.fillStyle = centerGrad;
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 40, 0, 2 * Math.PI);
+            ctx.strokeStyle = "#111";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+
+        function drawRotatedText(lines, angle, radius) {
+            ctx.save();
+            ctx.translate(centerX, centerY);
+
+            // Verifica se o texto ficaria de cabeça para baixo
+            // Normaliza o ângulo para 0-360 (em radianos)
+            let normalizedAngle = angle % (2 * Math.PI);
+            if (normalizedAngle < 0) normalizedAngle += 2 * Math.PI;
+
+            // Se o ângulo está entre 90 e 270 graus (lado esquerdo/baixo), inverte a lógica
+            const isLeftSide = (normalizedAngle > Math.PI / 2 && normalizedAngle < 3 * Math.PI / 2);
+
+            ctx.rotate(angle);
+
+            // Configuração da fonte
+            ctx.fillStyle = "#fff";
+            ctx.font = "bold 13px Arial"; // Tamanho ajustado para caber textos longos
+            ctx.shadowColor = "rgba(0,0,0,0.8)";
+            ctx.shadowBlur = 3;
+            ctx.textBaseline = "middle";
+
+            if (isLeftSide) {
+                // Rotaciona 180 para ficar em pé
+                ctx.rotate(Math.PI);
+                // Alinha à esquerda e afasta do centro negativo (que agora é a borda externa)
+                ctx.textAlign = "left";
+                // Cálculo de posição: raio negativo + margem
+                const xPos = -radius + 25; 
+                
+                // Desenha as linhas
+                const lineHeight = 16;
+                const totalHeight = (lines.length - 1) * lineHeight;
+                const startY = -totalHeight / 2;
+
+                lines.forEach((line, i) => {
+                    ctx.fillText(line, xPos, startY + (i * lineHeight));
+                });
+
+            } else {
+                // Lado Direito (padrão)
+                ctx.textAlign = "right";
+                // Cálculo de posição: raio positivo - margem
+                const xPos = radius - 25;
+                
+                const lineHeight = 16;
+                const totalHeight = (lines.length - 1) * lineHeight;
+                const startY = -totalHeight / 2;
+
+                lines.forEach((line, i) => {
+                    ctx.fillText(line, xPos, startY + (i * lineHeight));
+                });
+            }
+
+            ctx.restore();
+        }
+
+        function drawLid() {
+            ctx.save();
+            
+            // 25% de transparência (0.75 de opacidade)
+            ctx.globalAlpha = 0.75;
+            
+            const windowStart = currentAngle - (sliceAngle / 2);
+            const windowEnd = currentAngle + (sliceAngle / 2);
+
+            ctx.beginPath();
+            ctx.moveTo(centerX, centerY);
+            ctx.arc(centerX, centerY, radius + 2, windowEnd, windowStart, false);
+            ctx.closePath();
+
+            const lidGradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+            lidGradient.addColorStop(0, "#444");
+            lidGradient.addColorStop(0.5, "#333");
+            lidGradient.addColorStop(1, "#222");
+
+            ctx.fillStyle = lidGradient;
+            ctx.fill();
+
+            ctx.strokeStyle = "#1a1a1a";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            // Bordas chanfradas da janela
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(centerX, centerY);
+            ctx.lineTo(centerX + Math.cos(windowEnd) * radius, centerY + Math.sin(windowEnd) * radius);
+            ctx.strokeStyle = "#222"; 
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(centerX, centerY);
+            ctx.lineTo(centerX + Math.cos(windowStart) * radius, centerY + Math.sin(windowStart) * radius);
+            ctx.strokeStyle = "#666"; 
+            ctx.stroke();
+            
+            // Pequeno indicador visual na tampa (triângulo apontando para leitura)
+            ctx.beginPath();
+            ctx.moveTo(centerX + Math.cos(currentAngle) * (radius - 10), centerY + Math.sin(currentAngle) * (radius - 10));
+            ctx.lineTo(centerX + Math.cos(currentAngle - 0.05) * (radius - 20), centerY + Math.sin(currentAngle - 0.05) * (radius - 20));
+            ctx.lineTo(centerX + Math.cos(currentAngle + 0.05) * (radius - 20), centerY + Math.sin(currentAngle + 0.05) * (radius - 20));
+            ctx.fillStyle = "rgba(255,255,255,0.2)";
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        // --- Lógica ---
+
+        function updateDisplay() {
+            let normalizedAngle = currentAngle % (2 * Math.PI);
+            if (normalizedAngle < 0) normalizedAngle += (2 * Math.PI);
+
+            const index = Math.floor(normalizedAngle / sliceAngle);
+            const selectedSlice = slices[index];
+
+            if (selectedSlice) {
+                displayText.innerText = selectedSlice.label;
+                updateLed(selectedSlice.severity);
+            }
+        }
+
+        function updateLed(severity) {
+            led.style.boxShadow = "0 0 15px " + (severity === 'safe' ? '#00ff00' : severity === 'warn' ? '#ffaa00' : '#ff0000');
+            led.style.backgroundColor = (severity === 'safe' ? '#00ff00' : severity === 'warn' ? '#ffaa00' : '#ff0000');
+        }
+
+        function movePointer(direction) {
+            const step = sliceAngle;
+            currentAngle += direction * step;
+            drawGauge();
+            updateDisplay();
+        }
+
+        function handleStart(e) {
+            isDragging = true;
+            handleMove(e);
+        }
+
+        function handleEnd() {
+            isDragging = false;
+        }
+
+        function handleMove(e) {
+            if (!isDragging) return;
+            e.preventDefault(); 
+
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
+            const dx = x - centerX;
+            const dy = y - centerY;
+            
+            currentAngle = Math.atan2(dy, dx); 
+            drawGauge();
+            updateDisplay();
+        }
+
+        wrapper.addEventListener('mousedown', handleStart);
+        window.addEventListener('mouseup', handleEnd);
+        window.addEventListener('mousemove', handleMove);
+        wrapper.addEventListener('touchstart', handleStart, {passive: false});
+        window.addEventListener('touchend', handleEnd);
+        window.addEventListener('touchmove', handleMove, {passive: false});
+
+        currentAngle = sliceAngle / 2; 
+        drawGauge();
+        updateDisplay();
+
+    </script>
+</body>
+</html>
